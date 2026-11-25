@@ -38,6 +38,9 @@ export class OverleafSync implements vscode.Disposable, vscode.FileDecorationPro
   private readonly _onDidChange = new vscode.EventEmitter<void>();
   /** Any repository's sync state changed. */
   readonly onDidChange = this._onDidChange.event;
+  private readonly _onDidSyncFiles = new vscode.EventEmitter<{ root: string; remoteUrl: string; manual: boolean }>();
+  /** A file sync finished with the local files matching Overleaf (comments can be synced now). */
+  readonly onDidSyncFiles = this._onDidSyncFiles.event;
   private readonly decorations = new vscode.EventEmitter<vscode.Uri | vscode.Uri[] | undefined>();
   readonly onDidChangeFileDecorations = this.decorations.event;
   private readonly tokens = new Map<string, string>();   // in-memory copy of SecretStorage for the git askpass
@@ -51,7 +54,7 @@ export class OverleafSync implements vscode.Disposable, vscode.FileDecorationPro
     this.item.command = 'livetex.overleaf.sync';
     const cmd = vscode.commands.registerCommand;
     this.subs.push(
-      this.item, this._onDidChange, this.decorations,
+      this.item, this._onDidChange, this._onDidSyncFiles, this.decorations,
       vscode.window.registerFileDecorationProvider(this),
       cmd('livetex.overleaf.sync', () => this.syncActive()),
       cmd('livetex.overleaf.link', (uri?: vscode.Uri) => this.link(uri instanceof vscode.Uri ? uri : undefined)),
@@ -333,6 +336,7 @@ export class OverleafSync implements vscode.Disposable, vscode.FileDecorationPro
       r.error = undefined;
       if (mode === 'autoPull') r.lastPull = Date.now();
       this.report(r, out, mode);
+      if (out.kind === 'ok' || out.kind === 'nothing') this._onDidSyncFiles.fire({ root: r.root, remoteUrl: r.remote.url, manual: interactive });
     } catch (e) {
       r.error = e instanceof Error ? e.message : String(e);
       this.log.appendLine(`[overleaf] ${r.error}`);
@@ -519,6 +523,12 @@ export class OverleafSync implements vscode.Disposable, vscode.FileDecorationPro
     const pick = await vscode.window.showInformationMessage(`Cloned into ${dest}.`, 'Open Folder', 'Add to Workspace');
     if (pick === 'Open Folder') void vscode.commands.executeCommand('vscode.openFolder', vscode.Uri.file(dest), { forceNewWindow: false });
     else if (pick) vscode.workspace.updateWorkspaceFolders(vscode.workspace.workspaceFolders?.length ?? 0, 0, { uri: vscode.Uri.file(dest) });
+  }
+
+  /** The linked Overleaf repository of `file` (default: the active editor's), for features built on top of sync. */
+  linkedProject(file?: string): { root: string; remoteUrl: string } | undefined {
+    const r = file ? this.repoOf(file) : this.activeRepo();
+    return r && { root: r.root, remoteUrl: r.remote.url };
   }
 
   private openProject() {

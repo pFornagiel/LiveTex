@@ -7,6 +7,7 @@ media/standard_fonts/
 media/viewer.css
 *.vsix
 examples/**/*.pdf
+examples/**/.livetex/
 
 # Local Claude Code settings
 .claude/settings.local.json

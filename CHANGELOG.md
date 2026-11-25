@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Review comments: comment on passages in the editor (`Ctrl+Alt+M`) or by clicking a sentence in the PDF preview. Comments are highlighted in the editor with a hover card to reply, resolve, edit or delete; the preview shows them as pins and in a comments rail; the Explorer lists them by file. They follow their text through edits and outside changes, and are stored in `.livetex/comments.json` (never uploaded by Overleaf's Git sync). New setting `comments.enabled`.
+- Two-way sync of review comments with Overleaf's review panel: comments, replies, edits, resolving and deleting, after each Overleaf sync and shortly after a comment changes. Needs a one-time sign-in to Overleaf in a browser window that LiveTex opens (Overleaf's Git token does not cover comments). New commands Sync Comments with Overleaf, Sign In to Overleaf (for Comments), Sign Out of Overleaf (Comments), Set Overleaf Session Cookie and Check Overleaf Comment Access; new setting `overleaf.syncComments`.
+- The preview now recovers after "Developer: Reload Webviews" instead of staying on "Starting…".
 - Fixed builds that kept showing (and writing to disk) an old version of the document:
   - an open diff view replaced the current text of a file with the committed one;
   - with latexmk, a build could be skipped as up to date after undoing an edit, compiling or discarding unsaved changes in an included file or bibliography, switching from preview images to the originals, or changing the build options or `latexmkrc`;

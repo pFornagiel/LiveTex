@@ -76,3 +76,90 @@ body.invert.vscode-dark .page canvas, body.invert.vscode-high-contrast .page can
 @media (max-width: 340px) {
   #status b, #problems { display: none; }
 }
+
+/* ---------- review comments (PDF rail) ---------- */
+:root { --rail-w: clamp(210px, 40vw, 300px); --cm: 255, 184, 0; }
+#comments-btn { display: inline-flex; align-items: center; gap: 4px; flex: none; }
+#comments-btn svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.3; }
+#comments-btn.on { background: var(--vscode-toolbar-activeBackground, rgba(128,128,128,.28)); }
+#comments-count:empty { display: none; }
+#comments-count { font-size: 10px; line-height: 14px; min-width: 14px; padding: 0 4px; border-radius: 7px;
+  background: rgb(var(--cm)); color: #1f1600; font-weight: 600; }
+body.rail-open #viewer { right: var(--rail-w); }
+body.picking .page, body.picking .page canvas { cursor: crosshair; }
+body.picking #viewer::after { content: 'Click the passage you want to comment on · Esc to cancel'; position: fixed; left: 50%; bottom: 14px;
+  transform: translateX(-50%); padding: 5px 12px; border-radius: 12px; font-size: 12px; z-index: 20; pointer-events: none;
+  background: var(--vscode-editorWidget-background); border: 1px solid var(--vscode-focusBorder); box-shadow: 0 2px 8px rgba(0,0,0,.3); }
+
+.cm { position: absolute; border-radius: 2px; z-index: 1; pointer-events: none; background: rgba(var(--cm), .22);
+  border-bottom: 2px solid rgba(var(--cm), .95); mix-blend-mode: multiply; transition: background .15s; }
+.cm.resolved { background: transparent; border-bottom: 1px dotted rgba(120,120,120,.8); }
+.cm.active, .cm.hover { background: rgba(var(--cm), .45); }
+.cm.draft { background: rgba(14, 112, 192, .18); border-bottom-color: #0e70c0; }
+.cm-pin { position: absolute; right: -11px; z-index: 3; width: 22px; height: 18px; padding: 0; border: 0; cursor: pointer;
+  border-radius: 9px 9px 9px 2px; background: rgb(var(--cm)); color: #1f1600; font: 600 10px/18px var(--vscode-font-family);
+  box-shadow: 0 1px 3px rgba(0,0,0,.35); }
+.cm-pin.resolved { background: #9a9a9a; color: #fff; }
+.cm-pin.active { outline: 2px solid var(--vscode-focusBorder); }
+
+#rail { position: fixed; top: var(--bar-h); right: 0; bottom: 0; width: var(--rail-w); display: flex; flex-direction: column; z-index: 9;
+  background: var(--vscode-sideBar-background, var(--vscode-editor-background));
+  border-left: 1px solid var(--vscode-panel-border, rgba(128,128,128,.25)); }
+#rail header { display: flex; align-items: center; gap: 6px; padding: 6px 8px; font-size: 12px; user-select: none;
+  border-bottom: 1px solid var(--vscode-panel-border, rgba(128,128,128,.2)); }
+#rail header .grow, .composer .grow, .who .grow { flex: 1; }
+#rail header label { display: inline-flex; align-items: center; gap: 3px; opacity: .8; font-size: 11px; cursor: pointer; }
+#rail header input { margin: 0; }
+#add-comment { white-space: nowrap; flex: none; border: 1px solid var(--vscode-button-border, transparent); border-radius: 4px; padding: 2px 8px; font: inherit; font-size: 11px; cursor: pointer;
+  background: var(--vscode-button-background); color: var(--vscode-button-foreground); }
+#add-comment:hover { background: var(--vscode-button-hoverBackground); }
+#add-comment.on { outline: 2px solid var(--vscode-focusBorder); outline-offset: 1px; }
+#cards { flex: 1; overflow: hidden auto; padding: 8px; display: flex; flex-direction: column; gap: 8px; }
+.none { text-align: center; color: var(--vscode-descriptionForeground); padding: 24px 8px; }
+.none p { margin: 0 0 6px; }
+.hint { font-size: 11px; color: var(--vscode-descriptionForeground); }
+
+.card { border-radius: 6px; padding: 8px 10px; cursor: default; font-size: 12px;
+  background: var(--vscode-editorWidget-background, var(--vscode-editor-background));
+  border: 1px solid var(--vscode-editorWidget-border, rgba(128,128,128,.3)); border-left: 3px solid rgb(var(--cm)); }
+.card.active { border-color: var(--vscode-focusBorder); border-left-color: rgb(var(--cm)); box-shadow: 0 0 0 1px var(--vscode-focusBorder); }
+.card.resolved { border-left-color: #9a9a9a; opacity: .75; }
+.card.draft { border-left-color: #0e70c0; }
+.where { display: flex; align-items: baseline; gap: 6px; margin-bottom: 6px; min-width: 0; }
+.where .loc { flex: none; font: 11px var(--vscode-editor-font-family, monospace); color: var(--vscode-textLink-foreground);
+  background: none; border: 0; padding: 0; cursor: pointer; }
+.where .loc:hover { text-decoration: underline; }
+.where q { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px;
+  color: var(--vscode-descriptionForeground); font-style: italic; }
+.who { display: flex; align-items: center; gap: 6px; }
+.who b { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 2.5em; flex: 0 1 auto; }
+.who .when { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; flex: 0 1 auto; color: var(--vscode-descriptionForeground); font-size: 11px; }
+.avatar { width: 18px; height: 18px; border-radius: 50%; color: #fff; font: 600 9px/18px var(--vscode-font-family); text-align: center; flex: none; }
+.acts { display: none; gap: 2px; flex: none; }   /* not just invisible: hidden buttons must not squeeze the name */
+.card:hover .acts, .card.active .acts, .acts:has(.armed) { display: inline-flex; }
+.acts .icon { background: none; border: 0; color: inherit; cursor: pointer; border-radius: 3px; width: 20px; height: 20px; padding: 0; font-size: 12px; }
+.acts .icon.armed { width: auto; padding: 0 6px; font-size: 11px; color: var(--vscode-errorForeground, #f85149);
+  border: 1px solid currentColor; }
+.acts .icon:hover { background: var(--vscode-toolbar-hoverBackground, rgba(128,128,128,.2)); }
+.body { margin: 4px 0 0 24px; white-space: pre-wrap; word-wrap: break-word; line-height: 1.45; }
+.reply { margin: 8px 0 0 10px; padding-left: 8px; border-left: 1px solid var(--vscode-panel-border, rgba(128,128,128,.3)); }
+.reply-btn { margin: 6px 0 0 24px; background: none; border: 0; padding: 0; color: var(--vscode-textLink-foreground); font: inherit; font-size: 11px; cursor: pointer; }
+.composer { margin-top: 6px; }
+.composer textarea { width: 100%; resize: vertical; min-height: 54px; font: inherit; font-size: 12px; padding: 6px; border-radius: 4px;
+  color: var(--vscode-input-foreground); background: var(--vscode-input-background);
+  border: 1px solid var(--vscode-input-border, rgba(128,128,128,.4)); outline: none; }
+.composer textarea:focus { border-color: var(--vscode-focusBorder); }
+.composer .row { display: flex; align-items: center; gap: 6px; margin-top: 4px; min-width: 0; }
+.composer .row .hint { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.composer button { flex: none; font: inherit; font-size: 11px; padding: 3px 10px; border-radius: 3px; cursor: pointer; border: 1px solid transparent; }
+.composer .primary { background: var(--vscode-button-background); color: var(--vscode-button-foreground); }
+.composer .primary:disabled { opacity: .5; cursor: default; }
+.composer .ghost { background: transparent; color: inherit; }
+.composer .ghost:hover { background: var(--vscode-toolbar-hoverBackground, rgba(128,128,128,.2)); }
+
+@media (max-width: 600px) { #rail header label span, .composer .row .hint { display: none; } }
+/* Very narrow previews: the rail floats over the PDF instead of squeezing it. */
+@media (max-width: 460px) {
+  body.rail-open #viewer { right: 0; }
+  #rail { width: min(280px, 88vw); box-shadow: -4px 0 14px rgba(0,0,0,.3); }
+}

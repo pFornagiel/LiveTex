@@ -33,6 +33,10 @@ Link a local folder to an Overleaf project, or clone one, through Overleaf's Git
 
 TeX errors and warnings appear on the right file and line, even inside included files. Like Overleaf, the PDF still renders when there are errors.
 
+### Review comments
+
+Comment on a passage in the source (`Ctrl+Alt+M`) or click **+ Comment** in the preview and then a sentence in the PDF. Comments are highlighted in the editor and pinned on the PDF; reply and resolve from a hover card or the comments rail. In folders linked to Overleaf, comments sync both ways with Overleaf's review panel after a one-time sign-in in your browser.
+
 ### Settings and utilities
 
 - Multi-file documents with `% !TEX root = main.tex`, or automatic root detection.
@@ -63,6 +67,8 @@ To sync with Overleaf, create a Git token in Overleaf under **Account Settings �
 | LiveTex: Export PDF…                      |                  |
 | LiveTex: Show Cursor Position in PDF      |                  |
 | LiveTex: Use This File as Root Document   |                  |
+| LiveTex: Add Comment                      | `Ctrl+Alt+M`     |
+| LiveTex: Sync Comments with Overleaf      |                  |
 | LiveTex: Sync with Overleaf               |                  |
 | LiveTex: Clone Overleaf Project…          |                  |
 | LiveTex: Link Folder to Overleaf Project… |                  |
@@ -86,6 +92,8 @@ All commands are available from the Command Palette under **LiveTex**.
 | `livetex.texBinPath`           | `""`     | `bin` directory of your TeX distribution, if not detected automatically |
 | `livetex.overleaf.autoPull`    | `true`   | Download Overleaf changes when the window gains focus                   |
 | `livetex.overleaf.pushOnSave`  | `false`  | Sync with Overleaf 15 s after the last save                             |
+| `livetex.comments.enabled`     | `true`   | Review comments in the editor, the Explorer and the PDF preview         |
+| `livetex.overleaf.syncComments`| `true`   | Sync review comments with Overleaf's review panel (one-time sign-in)    |
 
 
 See the Settings UI under **Extensions → LiveTex** for the full list.

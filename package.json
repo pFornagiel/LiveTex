@@ -112,6 +112,68 @@
         "command": "livetex.overleaf.forgetToken",
         "title": "Forget Overleaf Git Tokens",
         "category": "LiveTex"
+      },
+      {
+        "command": "livetex.comments.add",
+        "title": "Add Comment",
+        "category": "LiveTex",
+        "icon": "$(comment)"
+      },
+      {
+        "command": "livetex.comments.reveal",
+        "title": "Show Comment in Source",
+        "category": "LiveTex"
+      },
+      {
+        "command": "livetex.comments.reply",
+        "title": "Reply",
+        "icon": "$(reply)"
+      },
+      {
+        "command": "livetex.comments.edit",
+        "title": "Edit Comment",
+        "icon": "$(edit)"
+      },
+      {
+        "command": "livetex.comments.resolve",
+        "title": "Resolve",
+        "icon": "$(check)"
+      },
+      {
+        "command": "livetex.comments.reopen",
+        "title": "Reopen",
+        "icon": "$(issue-reopened)"
+      },
+      {
+        "command": "livetex.comments.delete",
+        "title": "Delete",
+        "icon": "$(trash)"
+      },
+      {
+        "command": "livetex.overleaf.checkComments",
+        "title": "Check Overleaf Comment Access",
+        "category": "LiveTex"
+      },
+      {
+        "command": "livetex.overleaf.setSession",
+        "title": "Set Overleaf Session Cookie\u2026",
+        "category": "LiveTex"
+      },
+      {
+        "command": "livetex.overleaf.forgetSession",
+        "title": "Sign Out of Overleaf (Comments)",
+        "category": "LiveTex"
+      },
+      {
+        "command": "livetex.overleaf.signIn",
+        "title": "Sign In to Overleaf (for Comments)\u2026",
+        "category": "LiveTex"
+      },
+      {
+        "command": "livetex.overleaf.syncComments",
+        "title": "Sync Comments with Overleaf",
+        "category": "LiveTex",
+        "icon": "$(comment-discussion)"
       }
     ],
     "menus": {
@@ -138,6 +200,42 @@
         {
           "command": "livetex.overleaf.openProject",
           "when": "livetex.overleafLinked"
+        },
+        {
+          "command": "livetex.comments.add",
+          "when": "editorLangId == latex && config.livetex.comments.enabled"
+        },
+        {
+          "command": "livetex.comments.reveal",
+          "when": "false"
+        },
+        {
+          "command": "livetex.comments.reply",
+          "when": "false"
+        },
+        {
+          "command": "livetex.comments.edit",
+          "when": "false"
+        },
+        {
+          "command": "livetex.comments.resolve",
+          "when": "false"
+        },
+        {
+          "command": "livetex.comments.reopen",
+          "when": "false"
+        },
+        {
+          "command": "livetex.comments.delete",
+          "when": "false"
+        },
+        {
+          "command": "livetex.overleaf.checkComments",
+          "when": "livetex.overleafLinked"
+        },
+        {
+          "command": "livetex.overleaf.syncComments",
+          "when": "livetex.overleafLinked && config.livetex.comments.enabled"
         }
       ],
       "explorer/context": [
@@ -145,6 +243,42 @@
           "command": "livetex.overleaf.link",
           "when": "explorerResourceIsFolder",
           "group": "7_modification"
+        }
+      ],
+      "editor/context": [
+        {
+          "command": "livetex.comments.add",
+          "when": "editorLangId == latex && config.livetex.comments.enabled",
+          "group": "9_livetex@1"
+        }
+      ],
+      "view/title": [
+        {
+          "command": "livetex.comments.add",
+          "when": "view == livetex.comments",
+          "group": "navigation"
+        },
+        {
+          "command": "livetex.overleaf.syncComments",
+          "when": "view == livetex.comments && livetex.overleafLinked",
+          "group": "navigation@2"
+        }
+      ],
+      "view/item/context": [
+        {
+          "command": "livetex.comments.resolve",
+          "when": "view == livetex.comments && viewItem == open",
+          "group": "inline@1"
+        },
+        {
+          "command": "livetex.comments.reopen",
+          "when": "view == livetex.comments && viewItem == resolved",
+          "group": "inline@1"
+        },
+        {
+          "command": "livetex.comments.delete",
+          "when": "view == livetex.comments",
+          "group": "inline@2"
         }
       ]
     },
@@ -160,6 +294,12 @@
         "key": "ctrl+alt+enter",
         "mac": "cmd+alt+enter",
         "when": "editorLangId == latex"
+      },
+      {
+        "command": "livetex.comments.add",
+        "key": "ctrl+alt+m",
+        "mac": "cmd+alt+m",
+        "when": "editorLangId == latex && config.livetex.comments.enabled"
       }
     ],
     "configuration": {
@@ -273,9 +413,35 @@
           "type": "boolean",
           "default": false,
           "markdownDescription": "For folders linked to Overleaf: sync (commit, merge Overleaf's changes, upload) 15 s after the last save. Off by default: use the **Overleaf** status bar item or **LiveTex: Sync with Overleaf**."
+        },
+        "livetex.comments.enabled": {
+          "type": "boolean",
+          "default": true,
+          "markdownDescription": "Show review comments: highlighted passages and hover cards in the editor, a **LaTeX Comments** list in the Explorer, and pins plus a comments rail in the PDF preview. Comments are stored in `.livetex/comments.json` in the workspace folder (never uploaded by Overleaf sync; see `livetex.overleaf.syncComments` for syncing them with Overleaf's review panel)."
+        },
+        "livetex.overleaf.syncComments": {
+          "type": "boolean",
+          "default": true,
+          "markdownDescription": "Sync review comments with the Overleaf project's review panel (both ways) after each Overleaf sync and shortly after you change a comment. Needs a one-time sign-in to Overleaf (**LiveTex: Sync Comments with Overleaf**), because Overleaf's Git token does not give access to comments."
         }
       }
-    }
+    },
+    "views": {
+      "explorer": [
+        {
+          "id": "livetex.comments",
+          "name": "LaTeX Comments",
+          "icon": "$(comment-discussion)",
+          "when": "config.livetex.comments.enabled"
+        }
+      ]
+    },
+    "viewsWelcome": [
+      {
+        "view": "livetex.comments",
+        "contents": "No review comments yet.\nSelect text in a .tex file and run **LiveTex: Add Comment** (Ctrl+Alt+M), or click **+ Comment** in the PDF preview and then a sentence in the PDF."
+      }
+    ]
   },
   "scripts": {
     "build": "node esbuild.mjs",

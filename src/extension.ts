@@ -7,6 +7,10 @@ import { Engine, installTectonic, resolveEngine, tectonicCacheDir, TECTONIC_VERS
 import { findRoot, isTexDoc, openDocument } from './root';
 import { PreviewImageCache } from './imageCache';
 import { OverleafSync } from './overleaf';
+import { OverleafComments } from './overleafComments';
+import { CommentStore, toRange } from './comments';
+import { InlineComments } from './commentsInline';
+import type { PdfComment } from './preview';
 
 const RELEVANT_FILE = /(\.(tex|ltx|latex|sty|cls|bib|bst|bbx|cbx|def|cfg|clo|tikz|pgf|png|jpe?g|pdf|eps|svg|csv|dat|txt)|(^|[\\/])\.?latexmkrc)$/i;
 
@@ -28,6 +32,65 @@ export function activate(ctx: vscode.ExtensionContext) {
   const overleaf = new OverleafSync(ctx, log);
   ctx.subscriptions.push(overleaf, overleaf.onDidChange(() => { for (const p of previews.values()) postOverleaf(p); }));
   const postOverleaf = (p: PreviewPanel) => p.post({ type: 'overleaf', badge: overleaf.badgeFor(p.root.fsPath) });
+
+  // ---------- review comments: annotations in the editor + the review rail in the preview ----------
+  const comments = new CommentStore(s => log.appendLine(s));
+  ctx.subscriptions.push(new OverleafComments(ctx, overleaf, comments, log));
+  const commentsOn = () => cfg().get<boolean>('comments.enabled', true);
+  let editorUi: InlineComments | undefined;
+  const applyCommentUi = () => {
+    editorUi?.dispose();
+    editorUi = commentsOn() ? new InlineComments(ctx, comments) : undefined;
+    for (const p of previews.values()) postComments(p);
+  };
+  const where = (b: RootBuilder, file: string, line: number) => `${path.relative(b.projectDir, file) || path.basename(file)}:${line + 1}`;
+  const postComments = (p: PreviewPanel) => {
+    const b = builders.get(p.root.fsPath);
+    const enabled = commentsOn();
+    if (!b || !enabled) { p.post({ type: 'comments', enabled, items: [] }); return; }
+    const items: PdfComment[] = comments.all()
+      .filter(c => { const rel = path.relative(b.projectDir, c.file); return !rel.startsWith('..') && !path.isAbsolute(rel); })
+      .map(c => ({
+        id: c.id, author: c.author, body: c.body, created: c.created, resolved: !!c.resolved, replies: c.replies,
+        where: where(b, c.file, c.start.line), snippet: c.snippet.replace(/\s+/g, ' ').slice(0, 80),
+        rect: b.synctex?.forward(c.file, c.start.line + 1),
+      }));
+    p.post({ type: 'comments', enabled, items });
+  };
+  let commentsTimer: NodeJS.Timeout | undefined;
+  ctx.subscriptions.push(comments, { dispose: () => editorUi?.dispose() }, comments.onDidChange(() => {
+    clearTimeout(commentsTimer);
+    commentsTimer = setTimeout(() => { for (const p of previews.values()) postComments(p); }, 120);
+  }));
+
+  /** The text a comment made at `line` (no selection) is attached to: the line without its indentation. */
+  const lineAnchor = (doc: vscode.TextDocument, line: number) => {
+    const l = doc.lineAt(Math.min(Math.max(0, line), doc.lineCount - 1));
+    return new vscode.Range(l.lineNumber, l.firstNonWhitespaceCharacterIndex, l.lineNumber, l.range.end.character);
+  };
+
+  async function addCommentFromEditor() {
+    const ed = vscode.window.activeTextEditor;
+    if (!commentsOn()) { vscode.window.showInformationMessage('Review comments are turned off (livetex.comments.enabled).'); return; }
+    if (!ed || !isTexDoc(ed.document)) { vscode.window.showInformationMessage('Select some text in a .tex file to comment on it.'); return; }
+    const range = ed.selection.isEmpty ? lineAnchor(ed.document, ed.selection.active.line) : new vscode.Range(ed.selection.start, ed.selection.end);
+    const quote = ed.document.getText(range).replace(/\s+/g, ' ');
+    const body = await vscode.window.showInputBox({
+      title: 'Add comment', prompt: `On “${quote.length > 60 ? quote.slice(0, 59) + '…' : quote}”`, placeHolder: 'Your comment',
+    });
+    if (body?.trim()) comments.add(ed.document, range, body.trim());
+  }
+
+  async function revealComment(id: string, preserveFocus = false) {
+    const c = comments.get(id);
+    if (!c) return;
+    const visible = vscode.window.visibleTextEditors.find(e => e.document.uri.fsPath === c.file);
+    const editor = await vscode.window.showTextDocument(vscode.Uri.file(c.file), { viewColumn: visible?.viewColumn ?? lastTexColumn ?? vscode.ViewColumn.One, preserveFocus });
+    const r = toRange(c);
+    suppressForwardUntil = Date.now() + 400;
+    editor.selection = new vscode.Selection(r.start, r.end);
+    editor.revealRange(r, vscode.TextEditorRevealType.InCenterIfOutsideViewport);
+  }
 
   // ---------- engine ----------
   let engineNoticeShown = false;
@@ -93,6 +156,7 @@ export function activate(ctx: vscode.ExtensionContext) {
     diagFiles.set(b.root.fsPath, new Set(byFile.keys()));
 
     if (r.pdf) preview?.showPdf(r.pdf);
+    if (r.pdf && preview) postComments(preview);
     const secs = (r.durationMs / 1000).toFixed(r.durationMs < 10000 ? 1 : 0);
     const text = r.fatal ? `Engine failed: ${r.fatal}`
       : r.ok ? `Compiled in ${secs}s`
@@ -144,6 +208,7 @@ export function activate(ctx: vscode.ExtensionContext) {
     if (b.lastPdf) p.showPdf(b.lastPdf);
     b.request('open');
     postOverleaf(p);
+    postComments(p);
     void overleaf.trackFile(root.fsPath).then(() => postOverleaf(p));
   }
 
@@ -170,6 +235,28 @@ export function activate(ctx: vscode.ExtensionContext) {
       case 'installEngine': void offerInstall(true); break;
       case 'problems': void vscode.commands.executeCommand('workbench.actions.view.problems'); break;
       case 'overleafSync': void overleaf.syncFile(b.root.fsPath); break;
+      case 'commentAt': {
+        const loc = b.synctex?.inverse(m.page, m.x, m.y);
+        if (!loc) { vscode.window.showInformationMessage('No source text at that spot. Click on a line of text.'); break; }
+        void vscode.workspace.openTextDocument(loc.file).then(doc => {
+          const r = lineAnchor(doc, loc.line - 1);
+          previews.get(b.root.fsPath)?.post({
+            type: 'commentDraft', file: loc.file, line: loc.line - 1, where: where(b, loc.file, loc.line - 1),
+            snippet: doc.getText(r).replace(/\s+/g, ' ').slice(0, 80), rect: b.synctex?.forward(loc.file, loc.line),
+          });
+        });
+        break;
+      }
+      case 'commentAdd': {
+        const rel = path.relative(b.projectDir, m.file);
+        if (rel.startsWith('..') || path.isAbsolute(rel)) break;   // only files of this project
+        void vscode.workspace.openTextDocument(m.file).then(doc => comments.add(doc, lineAnchor(doc, m.line), m.body));
+        break;
+      }
+      case 'commentReply': comments.reply(m.id, m.body); break;
+      case 'commentResolve': comments.setResolved(m.id, m.resolved); break;
+      case 'commentDelete': comments.remove(m.id); break;
+      case 'commentReveal': void revealComment(m.id, true); break;
     }
   }
 
@@ -300,6 +387,7 @@ export function activate(ctx: vscode.ExtensionContext) {
       if (!e.affectsConfiguration('livetex')) return;
       for (const p of previews.values()) p.post({ type: 'config', invertDark: cfg().get('invertPdfInDarkTheme', false) });
       if (e.affectsConfiguration('livetex.rootFile')) rootCache.clear();
+      if (e.affectsConfiguration('livetex.comments')) applyCommentUi();
       if (['engine', 'tectonicPath', 'continueOnErrors', 'shellEscape', 'latexmkArgs'].some(k => e.affectsConfiguration(`livetex.${k}`))) {
         engineNoticeShown = false;
         rebuildAll('open');
@@ -340,6 +428,8 @@ export function activate(ctx: vscode.ExtensionContext) {
       if (p) { vscode.window.showInformationMessage(`Tectonic installed: ${p}`); rebuildAll('open'); }
     }),
     vscode.commands.registerCommand('livetex.showLog', () => log.show(true)),
+    vscode.commands.registerCommand('livetex.comments.add', () => addCommentFromEditor()),
+    vscode.commands.registerCommand('livetex.comments.reveal', (id: string) => revealComment(id)),
     vscode.commands.registerCommand('livetex.setRoot', async () => {
       const ed = vscode.window.activeTextEditor;
       if (!ed) return;
@@ -359,6 +449,8 @@ export function activate(ctx: vscode.ExtensionContext) {
     }),
     { dispose: () => { for (const b of builders.values()) b.dispose(); for (const p of previews.values()) p.dispose(); } },
   );
+
+  applyCommentUi();
 
   if (vscode.window.activeTextEditor && isTexDoc(vscode.window.activeTextEditor.document)) {
     lastTexColumn = vscode.window.activeTextEditor.viewColumn;

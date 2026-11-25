@@ -76,7 +76,8 @@ function layout(keep = anchor()) {
   });
   if (slots[keep.page]) viewer.scrollTop = slots[keep.page].el.offsetTop + keep.frac * slots[keep.page].el.offsetHeight - 1;
   zoomLabel.textContent = fit ? 'Fit' : Math.round(s * 100) + '%';
-  vscode.setState({ zoom, fit, root: cfg.root });
+  vscode.setState({ ...(vscode.getState() ?? {}), zoom, fit, root: cfg.root });
+  drawMarkers();
   scheduleRender();
 }
 
@@ -283,8 +284,11 @@ function inverse(e: MouseEvent) {
   const r = pageEl.getBoundingClientRect(), s = scale();
   vscode.postMessage({ type: 'inverse', page: +pageEl.dataset.page!, x: (e.clientX - r.left) / s, y: (e.clientY - r.top) / s });
 }
-pagesEl.addEventListener('dblclick', e => { window.getSelection()?.removeAllRanges(); inverse(e); });
-pagesEl.addEventListener('click', e => { if (e.ctrlKey || e.metaKey) inverse(e); });
+pagesEl.addEventListener('dblclick', e => { if (!picking) { window.getSelection()?.removeAllRanges(); inverse(e); } });
+pagesEl.addEventListener('click', e => {
+  if (picking) { pickAt(e); return; }
+  if (e.ctrlKey || e.metaKey) inverse(e);
+});
 
 window.addEventListener('message', ev => {
   const m = ev.data;
@@ -299,8 +303,241 @@ window.addEventListener('message', ev => {
     case 'highlight': highlight(m); break;
     case 'config': document.body.classList.toggle('invert', !!m.invertDark); break;
     case 'overleaf': setOverleaf(m.badge); break;
+    case 'comments': setComments(m.enabled, m.items); break;
+    case 'commentDraft': showDraft(m); break;
   }
 });
 
-vscode.setState({ zoom, fit, root: cfg.root });
+// ----- review comments: pins on the pages + the review rail -----
+interface Rect { page: number; x: number; y: number; w: number; h: number }
+interface Reply { id: string; author: string; body: string; created: number }
+interface Comment { id: string; author: string; body: string; created: number; resolved: boolean; replies: Reply[]; where: string; snippet: string; rect?: Rect }
+interface Draft { file: string; line: number; where: string; snippet: string; rect?: Rect }
+
+const rail = $('rail'), cards = $('cards'), commentsBtn = $('comments-btn'), commentsCount = $('comments-count');
+const showResolved = $<HTMLInputElement>('show-resolved');
+let comments: Comment[] = [];
+let draft: Draft | undefined;
+let picking = false;
+let active: string | undefined;
+let replyOpen: string | undefined;
+
+const el = <K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string, text?: string) => {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (text !== undefined) e.textContent = text;
+  return e;
+};
+const initials = (n: string) => n.split(/\s+/).map(w => w[0]).join('').slice(0, 2).toUpperCase();
+const hue = (n: string) => [...n].reduce((a, c) => (a * 31 + c.charCodeAt(0)) % 360, 7);
+function ago(ms: number) {
+  const s = Math.round((Date.now() - ms) / 1000);
+  return s < 60 ? 'just now' : s < 3600 ? `${Math.round(s / 60)} min ago` : s < 86400 ? `${Math.round(s / 3600)} h ago` : new Date(ms).toLocaleDateString();
+}
+/** Shows or hides the rail. `remember` = false hides it without changing whether it reopens next time. */
+function railOpen(open: boolean, remember = true) {
+  rail.classList.toggle('hidden', !open);
+  document.body.classList.toggle('rail-open', open);
+  commentsBtn.classList.toggle('on', open);
+  if (remember) vscode.setState({ ...(vscode.getState() ?? {}), rail: open });
+  if (fit) layout();
+}
+
+function setComments(enabled: boolean, items: Comment[]) {
+  commentsBtn.classList.toggle('hidden', !enabled);
+  if (!enabled) { railOpen(false, false); comments = []; drawMarkers(); return; }
+  comments = items;
+  const open = items.filter(c => !c.resolved).length;
+  commentsCount.textContent = open ? String(open) : '';
+  if (rail.classList.contains('hidden') && (vscode.getState()?.rail ?? false)) railOpen(true);
+  renderCards();
+  drawMarkers();
+}
+
+function visibleComments() {
+  return comments
+    .filter(c => showResolved.checked || !c.resolved)
+    .sort((a, b) => (a.rect?.page ?? 1e9) - (b.rect?.page ?? 1e9) || (a.rect?.y ?? 0) - (b.rect?.y ?? 0));
+}
+
+function drawMarkers() {
+  document.querySelectorAll('.cm, .cm-pin').forEach(e => e.remove());
+  const s = scale();
+  const mark = (id: string, r: Rect, cls: string, label?: string) => {
+    const slot = slots[r.page - 1];
+    if (!slot) return;
+    const box = el('div', 'cm ' + cls);
+    Object.assign(box.style, { left: r.x * s - 2 + 'px', top: r.y * s - 1 + 'px', width: r.w * s + 4 + 'px', height: r.h * s + 2 + 'px' });
+    box.dataset.id = id;
+    slot.el.appendChild(box);
+    if (label === undefined) return;
+    const pin = el('button', 'cm-pin ' + cls, label);
+    pin.style.top = r.y * s - 2 + 'px';
+    pin.dataset.id = id;
+    pin.title = 'Show comment';
+    pin.onclick = ev => { ev.stopPropagation(); focusComment(id, true); };
+    slot.el.appendChild(pin);
+  };
+  for (const c of visibleComments()) if (c.rect) mark(c.id, c.rect, (c.resolved ? 'resolved' : '') + (c.id === active ? ' active' : ''), String(1 + c.replies.length));
+  if (draft?.rect) mark('draft', draft.rect, 'draft');
+}
+
+function focusComment(id: string, scrollCard: boolean) {
+  active = id;
+  railOpen(true);
+  renderCards();
+  drawMarkers();
+  const c = comments.find(x => x.id === id);
+  const slot = c?.rect && slots[c.rect.page - 1];
+  if (c?.rect && slot) {
+    const y = slot.el.offsetTop + c.rect.y * scale();
+    if (y < viewer.scrollTop + 30 || y > viewer.scrollTop + viewer.clientHeight - 30) viewer.scrollTo({ top: y - viewer.clientHeight / 3, behavior: 'smooth' });
+  }
+  if (scrollCard) cards.querySelector(`[data-id="${id}"]`)?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+}
+
+// Unsent text of open composers, by key ('draft' or the thread id). renderCards() rebuilds the rail on every update
+// (each recompile sends one), so typed text and the caret must survive a rebuild.
+const unsent = new Map<string, string>();
+
+function composer(key: string, placeholder: string, submitLabel: string, onSubmit: (body: string) => void, onCancel: () => void) {
+  const wrap = el('div', 'composer');
+  const ta = el('textarea');
+  ta.placeholder = placeholder;
+  ta.rows = 3;
+  ta.dataset.key = key;
+  ta.value = unsent.get(key) ?? '';
+  const row = el('div', 'row');
+  const cancel = el('button', 'ghost', 'Cancel');
+  const ok = el('button', 'primary', submitLabel);
+  ok.disabled = !ta.value.trim();
+  ta.oninput = () => { unsent.set(key, ta.value); ok.disabled = !ta.value.trim(); };
+  const submit = () => { if (ta.value.trim()) { unsent.delete(key); onSubmit(ta.value.trim()); } };
+  const close = () => { unsent.delete(key); onCancel(); };
+  ta.onkeydown = e => {
+    if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); submit(); }
+    else if (e.key === 'Escape') { e.preventDefault(); close(); }
+  };
+  ok.onclick = submit;
+  cancel.onclick = close;
+  row.append(el('span', 'hint', 'Ctrl+Enter'), el('span', 'grow'), cancel, ok);
+  wrap.append(ta, row);
+  if (!unsent.has(key)) { unsent.set(key, ''); setTimeout(() => ta.focus(), 0); }   // newly opened: focus it
+  return wrap;
+}
+
+function header(author: string, created: number, extra?: HTMLElement) {
+  const h = el('div', 'who');
+  const av = el('span', 'avatar', initials(author));
+  av.style.background = `hsl(${hue(author)} 45% 45%)`;
+  h.append(av, el('b', '', author), el('span', 'when', ago(created)));
+  if (extra) h.append(el('span', 'grow'), extra);
+  return h;
+}
+
+function renderCards() {
+  // Keep focus and caret in a composer across the rebuild.
+  const focused = document.activeElement instanceof HTMLTextAreaElement && cards.contains(document.activeElement) ? document.activeElement : undefined;
+  const keep = focused && { key: focused.dataset.key, a: focused.selectionStart, b: focused.selectionEnd, scroll: cards.scrollTop };
+  renderCardsNow();
+  if (keep?.key) {
+    const ta = cards.querySelector<HTMLTextAreaElement>(`textarea[data-key="${keep.key}"]`);
+    if (ta) { ta.focus(); ta.setSelectionRange(keep.a, keep.b); cards.scrollTop = keep.scroll; }
+  }
+}
+
+function renderCardsNow() {
+  cards.replaceChildren();
+  if (draft) {
+    const d = draft;
+    const card = el('div', 'card draft');
+    const loc = el('div', 'where');
+    loc.append(el('span', 'loc', d.where), el('q', '', d.snippet));
+    card.append(loc, composer('draft', 'Comment on this passage…', 'Comment', body => {
+      vscode.postMessage({ type: 'commentAdd', file: d.file, line: d.line, body });
+      draft = undefined; renderCards(); drawMarkers();
+    }, () => { draft = undefined; renderCards(); drawMarkers(); }));
+    cards.append(card);
+  }
+  const list = visibleComments();
+  if (!list.length && !draft) {
+    const e = el('div', 'none');
+    e.append(el('p', '', 'No comments yet.'), el('p', 'hint', 'Click “+ Comment”, then a spot in the PDF — or select text in the editor and run “LiveTex: Add Comment”.'));
+    cards.append(e);
+  }
+  for (const c of list) {
+    const card = el('div', 'card' + (c.resolved ? ' resolved' : '') + (c.id === active ? ' active' : ''));
+    card.dataset.id = c.id;
+    const loc = el('div', 'where');
+    const locBtn = el('button', 'loc', c.where);
+    locBtn.title = 'Show in source';
+    locBtn.onclick = ev => { ev.stopPropagation(); vscode.postMessage({ type: 'commentReveal', id: c.id }); };
+    loc.append(locBtn, el('q', '', c.snippet));
+    const menu = el('span', 'acts');
+    const resolve = el('button', 'icon', c.resolved ? '↺' : '✓');
+    resolve.title = c.resolved ? 'Reopen' : 'Resolve';
+    resolve.onclick = ev => { ev.stopPropagation(); vscode.postMessage({ type: 'commentResolve', id: c.id, resolved: !c.resolved }); };
+    const del = el('button', 'icon', '🗑');
+    del.title = 'Delete thread';
+    // Two clicks: the first arms the button ("Delete?"), a second within 3 s deletes the thread.
+    del.onclick = ev => {
+      ev.stopPropagation();
+      if (del.classList.contains('armed')) { vscode.postMessage({ type: 'commentDelete', id: c.id }); return; }
+      del.classList.add('armed');
+      del.textContent = 'Delete?';
+      del.title = 'Click again to delete this thread';
+      setTimeout(() => { del.classList.remove('armed'); del.textContent = '🗑'; del.title = 'Delete thread'; }, 3000);
+    };
+    menu.append(resolve, del);
+    card.append(loc, header(c.author, c.created, menu), el('div', 'body', c.body));
+    for (const r of c.replies) {
+      const rp = el('div', 'reply');
+      rp.append(header(r.author, r.created), el('div', 'body', r.body));
+      card.append(rp);
+    }
+    if (!c.resolved) {
+      if (replyOpen === c.id) {
+        card.append(composer(c.id, 'Reply…', 'Reply', body => { vscode.postMessage({ type: 'commentReply', id: c.id, body }); replyOpen = undefined; },
+          () => { replyOpen = undefined; renderCards(); }));
+      } else {
+        const rb = el('button', 'reply-btn', 'Reply');
+        rb.onclick = ev => { ev.stopPropagation(); replyOpen = c.id; active = c.id; renderCards(); };
+        card.append(rb);
+      }
+    }
+    card.onclick = () => focusComment(c.id, false);
+    card.onmouseenter = () => document.querySelectorAll(`.cm[data-id="${c.id}"]`).forEach(m => m.classList.add('hover'));
+    card.onmouseleave = () => document.querySelectorAll('.cm.hover').forEach(m => m.classList.remove('hover'));
+    cards.append(card);
+  }
+}
+
+function setPicking(on: boolean) {
+  picking = on;
+  document.body.classList.toggle('picking', on);
+  $('add-comment').classList.toggle('on', on);
+}
+function pickAt(e: MouseEvent) {
+  const pageEl = (e.target as HTMLElement).closest('.page') as HTMLElement | null;
+  setPicking(false);
+  if (!pageEl) return;
+  const r = pageEl.getBoundingClientRect(), s = scale();
+  vscode.postMessage({ type: 'commentAt', page: +pageEl.dataset.page!, x: (e.clientX - r.left) / s, y: (e.clientY - r.top) / s });
+}
+function showDraft(d: Draft) {
+  draft = d;
+  unsent.delete('draft');
+  active = undefined;
+  railOpen(true);
+  renderCards();
+  drawMarkers();
+  cards.scrollTop = 0;
+}
+
+commentsBtn.onclick = () => railOpen(rail.classList.contains('hidden'));
+$('add-comment').onclick = () => setPicking(!picking);
+showResolved.onchange = () => { renderCards(); drawMarkers(); };
+window.addEventListener('keydown', e => { if (e.key === 'Escape' && picking) setPicking(false); });
+
+vscode.setState({ ...(vscode.getState() ?? {}), zoom, fit, root: cfg.root });
 vscode.postMessage({ type: 'ready' });

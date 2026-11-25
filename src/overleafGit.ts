@@ -137,14 +137,15 @@ export async function remoteBranch(git: Git, remote: string): Promise<string | u
   return undefined;
 }
 
-// Build output that must not be uploaded. Written to .git/info/exclude (not .gitignore) so the Overleaf project stays
-// untouched. Only affects untracked files: anything Overleaf already has stays tracked.
+// Build output and local-only files (editor settings, LiveTex's review comments in .livetex/) that must not be
+// uploaded. Written to .git/info/exclude (not .gitignore) so the Overleaf project stays untouched. Only affects
+// untracked files: anything Overleaf already has stays tracked.
 const EXCLUDE_BEGIN = '# >>> livetex: local build output, not synced to Overleaf';
 const EXCLUDE_END = '# <<< livetex';
 const EXCLUDE_PATTERNS = [
   '*.aux', '*.bbl', '*.bcf', '*.blg', '*.fdb_latexmk', '*.fls', '*.log', '*.out', '*.run.xml', '*.synctex.gz',
   '*.synctex(busy)', '*.toc', '*.lof', '*.lot', '*.xdv', '*.nav', '*.snm', '*.vrb', '*.idx', '*.ilg', '*.ind',
-  '_minted*/', '.DS_Store', '.vscode/',
+  '_minted*/', '.DS_Store', '.vscode/', '.livetex/',
 ];
 
 /** Root documents of the repo (files with \documentclass): their PDF is what pdfOnSave writes next to them. */

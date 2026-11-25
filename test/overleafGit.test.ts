@@ -137,6 +137,8 @@ test('sync: local and Overleaf edits to different files are merged and pushed', 
   fs.writeFileSync(path.join(dir, 'main.tex'), 'main (local)\n');
   fs.writeFileSync(path.join(dir, 'main.aux'), 'build output');
   fs.writeFileSync(path.join(dir, 'new.tex'), 'new file\n');
+  fs.mkdirSync(path.join(dir, '.livetex'));
+  fs.writeFileSync(path.join(dir, '.livetex', 'comments.json'), '{"version":1,"comments":[]}\n');
   const r = await sync(git(dir), dir, 'origin', msg);
   assert.equal(r.kind, 'ok');
   assert.equal(read(dir, 'ch1.tex'), 'one (web)\n');
@@ -144,6 +146,7 @@ test('sync: local and Overleaf edits to different files are merged and pushed', 
   assert.equal(serverFile(p.bare, 'main.tex'), 'main (local)\n');
   assert.equal(serverFile(p.bare, 'new.tex'), 'new file\n');
   assert.throws(() => serverFile(p.bare, 'main.aux'), 'build output is not uploaded');
+  assert.throws(() => serverFile(p.bare, '.livetex/comments.json'), 'review comments stay local');
   assert.ok(fs.existsSync(path.join(dir, 'main.aux')), 'excluded files are left alone locally');
   const st = await status(git(dir), 'origin');
   assert.deepEqual([st.ahead, st.behind, st.merging], [0, 0, false]);

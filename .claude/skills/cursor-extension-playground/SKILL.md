@@ -139,6 +139,11 @@ Webviews contributed by extensions appear as extra CDP targets of type `iframe` 
 
 ## Gotchas
 
+- **F5 can hang with "Extension host did not start in 10 seconds".** Sometimes Cursor's JavaScript debugger can't attach (`renderer.log` shows `Could not connect to debug target … Socket closed`) and the EDH waits for a debugger forever. Start the EDH without the debugger instead: `npm run build`, then `cursor --classic --new-window --user-data-dir=<profile> --remote-debugging-port=<port> --extensionDevelopmentPath=<repo> <repo>/examples/demo`. Pick up code changes with "Developer: Reload Window" in the EDH (rebuild first).
+- **Keys stop arriving after "Developer: Reload Window".** If `document.hasFocus()` is false in the workbench, F1 and chords do nothing. Click into the editor with a single click (`cdp-click.mjs "<title>" <x> <y> 1`) to give the window focus again.
+- **Hover without clicking:** `node SKILL_DIR/scripts/cdp-click.mjs "<title>" <x> <y> 0` (zero clicks) only moves the mouse, which opens editor hovers and reveals tree-item inline actions.
+- **File changes from `sed -i` arrive as creates, not changes,** in VS Code file watchers (the file is replaced by rename). Keep that in mind when simulating outside edits.
+
 - **Agents window instead of IDE.** If the IDE layout regresses, re-apply the `state.vscdb` keys from *First-time setup*. A fresh login also triggers `glassDefaultOnLogin`, which opens the Agents window once and closes the IDE window.
 - **The `describe` tree and the pixels can disagree** with some custom UI, such as the login overlay. Fall back to `debugger-evaluate` with `document.elementFromPoint(x,y)` or a text search, and to screenshots.
 - **The layout can change between calls.** Panels open and close (for example, when the user touches the window, or when a command reveals a view). Take coordinates from a fresh `describe` or screenshot, not from one taken several steps earlier.
