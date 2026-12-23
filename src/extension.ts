@@ -4,7 +4,7 @@ import * as path from 'path';
 import { RootBuilder, BuildResult } from './builder';
 import { PreviewPanel, ToHost, VIEW_TYPE, title } from './preview';
 import { Engine, installTectonic, resolveEngine, tectonicCacheDir, TECTONIC_VERSION } from './engines';
-import { findRoot, isTexDoc } from './root';
+import { findRoot, isTexDoc, openDocument } from './root';
 import { PreviewImageCache } from './imageCache';
 import { OverleafSync } from './overleaf';
 
@@ -311,8 +311,7 @@ export function activate(ctx: vscode.ExtensionContext) {
   const watcher = vscode.workspace.createFileSystemWatcher('**/*');
   const onFsEvent = (uri: vscode.Uri) => {
     if (cfg().get<string>('compileOn', 'change') === 'manual' || !RELEVANT_FILE.test(uri.fsPath) || exportedPdfs.has(uri.fsPath)) return;
-    const open = vscode.workspace.textDocuments.find(d => d.uri.fsPath === uri.fsPath);
-    if (open?.isDirty) return; // the editor buffer is the source of truth
+    if (openDocument(uri.fsPath)?.isDirty) return; // the editor buffer is the source of truth
     for (const b of previewedRootsContaining(uri.fsPath)) {
       if (uri.fsPath === path.join(b.projectDir, b.stem + '.pdf')) continue;
       if (/\.png$/i.test(uri.fsPath)) b.prepareImages();

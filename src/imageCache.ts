@@ -83,21 +83,27 @@ export class PreviewImageCache {
     return converted;
   }
 
-  /** Symlink (or copy) every ready flattened image into the shadow tree at the same relative path. */
-  linkInto(projectDir: string, srcDir: string): number {
-    let n = 0;
+  /** Symlink (or copy) every ready flattened image into the shadow tree at the same relative path. Returns those paths. */
+  linkInto(projectDir: string, srcDir: string): string[] {
+    const linked: string[] = [];
     for (const [file, cached] of this.ready) {
       const rel = path.relative(projectDir, file);
       if (rel.startsWith('..') || path.isAbsolute(rel)) continue;
+      if (!this.isCurrent(file, cached)) { this.ready.delete(file); continue; }
       const dest = path.join(srcDir, rel);
       if (fs.existsSync(dest)) continue; // an unsaved/mirrored file wins
       try {
         fs.mkdirSync(path.dirname(dest), { recursive: true });
         try { fs.symlinkSync(cached, dest); } catch { fs.copyFileSync(cached, dest); }
-        n++;
+        linked.push(rel);
       } catch { /* ignore: TeX falls back to the original */ }
     }
-    return n;
+    return linked;
+  }
+
+  /** False once the image was replaced or deleted after it had been flattened. */
+  private isCurrent(file: string, cached: string): boolean {
+    try { return this.cachePath(file, fs.statSync(file)) === cached; } catch { return false; }
   }
 
   dispose() { void this.worker?.terminate(); }

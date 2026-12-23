@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- Fixed builds that kept showing (and writing to disk) an old version of the document:
+  - an open diff view replaced the current text of a file with the committed one;
+  - with latexmk, a build could be skipped as up to date after undoing an edit, compiling or discarding unsaved changes in an included file or bibliography, switching from preview images to the originals, or changing the build options or `latexmkrc`;
+  - a transparent PNG replaced by a small one, or deleted, kept its old copy in the preview.
+
 ## 0.4.0
 
 - Renamed the extension from LaTeX Live Preview to **LiveTex**. The extension ID is now `local.livetex`.

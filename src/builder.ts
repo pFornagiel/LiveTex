@@ -8,6 +8,7 @@ import { parseTectonic, parseTexLog, tectonicCompatIssues, Problem } from './log
 import { SyncTex } from './synctex';
 import { PreviewImageCache } from './imageCache';
 import { findLatexmkrc, texProgram } from './projectOptions';
+import { dropStaleOutputs, mtime } from './latexmkState';
 
 export type BuildReason = 'open' | 'change' | 'save' | 'manual' | 'external';
 
@@ -118,28 +119,28 @@ export class RootBuilder implements vscode.Disposable {
   }
 
   /** Write the root + every unsaved buffer under the project dir into a fresh shadow tree. */
-  private prepareShadow(seed: boolean, flattenImages: boolean): boolean {
+  private prepareShadow(seed: boolean, flattenImages: boolean): { clean: boolean; unsaved: string[]; flattened: string[] } {
     fs.rmSync(this.srcDir, { recursive: true, force: true });
     fs.mkdirSync(this.srcDir, { recursive: true });
     fs.mkdirSync(this.outDir, { recursive: true });
     if (seed) copyMatching(this.outDir, this.srcDir, SEED_EXT);
-    let clean = true;
-    const docs = new Map(vscode.workspace.textDocuments.map(d => [d.uri.fsPath, d] as const));
-    const rootDoc = docs.get(this.root.fsPath);
-    const rootText = rootDoc ? rootDoc.getText() : fs.readFileSync(this.root.fsPath, 'utf8');
-    if (rootDoc?.isDirty) clean = false;
-    fs.writeFileSync(path.join(this.srcDir, this.rootName), rootText);
-    for (const d of docs.values()) {
-      if (!d.isDirty || d.uri.scheme !== 'file' || d.uri.fsPath === this.root.fsPath) continue;
+    // Only unsaved `file:` documents count. A diff view's `git:` document has the same fsPath but holds an old revision,
+    // and a buffer without unsaved changes can lag behind a file that was just rewritten on disk.
+    const dirty = vscode.workspace.textDocuments.filter(d => d.isDirty && d.uri.scheme === 'file');
+    const rootDoc = dirty.find(d => d.uri.fsPath === this.root.fsPath);
+    fs.writeFileSync(path.join(this.srcDir, this.rootName), rootDoc ? rootDoc.getText() : fs.readFileSync(this.root.fsPath));
+    const unsaved: string[] = [];
+    for (const d of dirty) {
+      if (d === rootDoc) continue;
       const rel = path.relative(this.projectDir, d.uri.fsPath);
       if (rel.startsWith('..') || path.isAbsolute(rel) || !MIRROR_EXT.test(rel)) continue;
       const dest = path.join(this.srcDir, rel);
       fs.mkdirSync(path.dirname(dest), { recursive: true });
       fs.writeFileSync(dest, d.getText());
-      clean = false;
+      unsaved.push(rel);
     }
-    if (flattenImages) this.images?.linkInto(this.projectDir, this.srcDir);
-    return clean;
+    const flattened = flattenImages ? this.images?.linkInto(this.projectDir, this.srcDir) ?? [] : [];
+    return { clean: !rootDoc && !unsaved.length, unsaved, flattened };
   }
 
   private async run(reason: BuildReason): Promise<void> {
@@ -178,15 +179,18 @@ export class RootBuilder implements vscode.Disposable {
       && (engine.kind === 'tectonic' || (!latexmkrc && fs.existsSync(path.join(this.outDir, this.stem + '.aux'))));
     // Preview-only builds may use flattened images; saves and manual builds (what lands on disk) use the originals.
     const preview = reason !== 'save' && reason !== 'manual' && !!this.images && cfg.get('previewImageOptimization', true);
-    const clean = this.prepareShadow(fast && engine.kind === 'tectonic', preview);
+    const { clean, unsaved, flattened } = this.prepareShadow(fast && engine.kind === 'tectonic', preview);
     const pdfPath = path.join(this.outDir, this.stem + '.pdf');
-    const before = mtime(pdfPath);
     const rootText = fs.readFileSync(path.join(this.srcDir, this.rootName), 'utf8');
     const magic = texProgram(rootText);
     const spec = buildCommand(engine, {
       rootName: this.rootName, srcDir: this.srcDir, outDir: this.outDir, projectDir: this.projectDir, fast,
       program: magic?.program, latexmkrc,
     });
+    const latexmkDone = engine.kind === 'latexmk' && !fast ? dropStaleOutputs(this.outDir, this.stem, {
+      args: spec.args, latexmkrc: latexmkrc && fs.readFileSync(latexmkrc, 'utf8'), unsaved, flattened,
+    }) : undefined;
+    const before = mtime(pdfPath);
     this.log.appendLine(`\n[build ${new Date().toLocaleTimeString()}] (${reason}) ${spec.command} ${spec.args.join(' ')}`);
 
     const { code, stdout, stderr } = await new Promise<{ code: number | null; stdout: string; stderr: string }>(resolve => {
@@ -211,6 +215,7 @@ export class RootBuilder implements vscode.Disposable {
       p.on('close', c => resolve({ code: c, stdout: so, stderr: se }));
     });
     this.proc = undefined;
+    if (code !== null && code >= 0) latexmkDone?.(); // not if it was killed or never started
     const texMs = Date.now() - t0;
     // The full TeX transcript is in the .log file; keep the output channel readable.
     if (stdout.trim()) this.log.appendLine(stdout.trimEnd().split('\n').slice(-15).join('\n'));
@@ -271,10 +276,6 @@ function copyMatching(from: string, to: string, re: RegExp) {
     if (e.isDirectory()) copyMatching(src, dest, re);
     else if (re.test(e.name)) { fs.mkdirSync(to, { recursive: true }); fs.copyFileSync(src, dest); }
   }
-}
-
-function mtime(p: string): number {
-  try { return fs.statSync(p).mtimeMs; } catch { return 0; }
 }
 
 const RANK: Record<BuildReason, number> = { change: 0, external: 1, open: 2, save: 3, manual: 4 };
