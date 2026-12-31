@@ -7,6 +7,7 @@ import { Engine, installTectonic, resolveEngine, tectonicCacheDir, TECTONIC_VERS
 import { findRoot, isTexDoc, openDocument } from './root';
 import { PreviewImageCache } from './imageCache';
 import { OverleafSync } from './overleaf';
+import { registerCitations } from './citationFeatures';
 
 const RELEVANT_FILE = /(\.(tex|ltx|latex|sty|cls|bib|bst|bbx|cbx|def|cfg|clo|tikz|pgf|png|jpe?g|pdf|eps|svg|csv|dat|txt)|(^|[\\/])\.?latexmkrc)$/i;
 
@@ -266,6 +267,12 @@ export function activate(ctx: vscode.ExtensionContext) {
   }
 
   // ---------- events ----------
+  // The single TeX pass used while typing reuses the old .bbl, so a changed bibliography needs a full build to show up.
+  const changeReason = (file: string) => /\.bib$/i.test(file) ? 'external' : 'change';
+  ctx.subscriptions.push(registerCitations(log, file => {
+    if (cfg().get<string>('compileOn', 'change') !== 'change') return;
+    for (const b of previewedRootsContaining(file)) b.request('external', cfg().get<number>('debounceMs', 250));
+  }));
   let suppressForwardUntil = 0;
   let selTimer: NodeJS.Timeout | undefined;
 
@@ -275,7 +282,7 @@ export function activate(ctx: vscode.ExtensionContext) {
       if (cfg().get<string>('compileOn', 'change') !== 'change') return;
       if (!RELEVANT_FILE.test(e.document.fileName)) return;
       const delay = cfg().get<number>('debounceMs', 250);
-      for (const b of previewedRootsContaining(e.document.uri.fsPath)) b.request('change', delay);
+      for (const b of previewedRootsContaining(e.document.uri.fsPath)) b.request(changeReason(e.document.fileName), delay);
       updateStatus();
     }),
     vscode.workspace.onDidSaveTextDocument(d => {

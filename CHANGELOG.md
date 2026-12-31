@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Citation keys work across files: go to definition (Ctrl/Cmd-click) from `\cite` to the bibliography entry, find references, and rename (F2).
+- Editing the key of a bibliography entry updates its citations in the whole document (`livetex.syncCitationKeys`).
+- Ctrl/Cmd-click the title of an entry in a `.bib` file to look it up on Google Scholar.
+- Unsaved edits to a `.bib` file now show up in the live preview; before, they only did after saving.
 - Fixed builds that kept showing (and writing to disk) an old version of the document:
   - an open diff view replaced the current text of a file with the committed one;
   - with latexmk, a build could be skipped as up to date after undoing an edit, compiling or discarding unsaved changes in an included file or bibliography, switching from preview images to the originals, or changing the build options or `latexmkrc`;
