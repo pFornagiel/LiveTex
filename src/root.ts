@@ -3,14 +3,14 @@ import * as path from 'path';
 import * as fs from 'fs';
 
 const MAGIC = /^\s*%\s*!\s*T[eE]X\s+root\s*=\s*(.+?)\s*$/m;
-const DOCCLASS = /^[^%\n]*\\documentclass/m;
+export const DOCCLASS = /^[^%\n]*\\documentclass/m;
 
 /** The editor's buffer for a file on disk; not a diff view's `git:` document, which has the same fsPath. */
 export function openDocument(fsPath: string): vscode.TextDocument | undefined {
   return vscode.workspace.textDocuments.find(d => d.uri.scheme === 'file' && d.uri.fsPath === fsPath);
 }
 
-function textOf(uri: vscode.Uri): string | undefined {
+export function textOf(uri: vscode.Uri): string | undefined {
   const open = openDocument(uri.fsPath);
   if (open) return open.getText();
   try { return fs.readFileSync(uri.fsPath, 'utf8'); } catch { return undefined; }

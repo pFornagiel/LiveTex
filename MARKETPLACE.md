@@ -21,6 +21,13 @@ If no TeX engine is installed, LiveTex offers to download [Tectonic](https://tec
 - **Double-click** (or Ctrl/Cmd-click) in the PDF to jump to the matching source line.
 - **Move the cursor** in the editor and the matching spot in the PDF is highlighted.
 
+### Citations
+
+- **Ctrl-click** (Cmd-click on macOS) or **F12** on a key in `\cite{…}` jumps to its entry in the `.bib` file or `thebibliography`, across files. On the entry itself, it lists where it is cited.
+- **Ctrl-click the title** of an entry in the `.bib` file to look it up on Google Scholar.
+- **Edit the key of an entry** and every `\cite` of it in the document follows; the changed files are saved when you save the bibliography. Turn this off with `livetex.syncCitationKeys`.
+- **F2** on a key, in a `\cite` or in the bibliography, renames it everywhere.
+
 ### Two-way sync with Overleaf
 
 Link a local folder to an Overleaf project, or clone one, through Overleaf's Git integration. Then sync with one click from the status bar or the preview toolbar:

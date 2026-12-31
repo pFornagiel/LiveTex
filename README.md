@@ -15,6 +15,7 @@ If a TeX distribution is installed, LiveTex builds with `latexmk`, and if not, i
 
 - **Live preview** - changes rendered and synchronised as you type in another tab.
 - **SyncTeX support** - double-click (or Ctrl/Cmd-click) in the PDF to jump to the source, moving the cursor also highlights the matching spot in the PDF.
+- **Citations across files** - Ctrl/Cmd-click a key in `\cite{…}` to jump to its bibliography entry, and an entry's title to look it up on Google Scholar. Edit the entry's key, or rename it with F2 from either side, and every `\cite` follows.
 - **Overleaf-compatible builds** - TeX Live, TinyTeX, MacTeX and MiKTeX are detected automatically, documents are built with `latexmk` (pdfLaTeX, biber or BibTeX).
 - **Overleaf sync** - link a local folder or clone an Overleaf project in order to sync local changes.
 - **Automatic setup** - If a TeX distribution is installed, LiveTex builds with `latexmk`, and if not, it downloads the self-contained [Tectonic](https://tectonic-typesetting.github.io) engine.
@@ -150,6 +151,7 @@ All `livetex.*` settings
 | `livetex.continueOnErrors`         | `true`              | Still produce a PDF when TeX reports errors                                        |
 | `livetex.pdfOnSave`                | `true`              | Write `<root>.pdf` next to the root on save                                        |
 | `livetex.syncOnCursorMove`         | `true`              | Highlight the cursor's position in the PDF                                         |
+| `livetex.syncCitationKeys`         | `true`              | Update `\cite`s when a bibliography entry's key is edited                          |
 | `livetex.shellEscape`              | `false`             | Enable `\write18` (minted etc.). Only for trusted documents                        |
 | `livetex.rootFile`                 | `""`                | Force a root document (workspace-relative)                                         |
 | `livetex.invertPdfInDarkTheme`     | `false`             | Dark-mode friendly page colours                                                    |
